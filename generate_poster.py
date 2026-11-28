@@ -1,198 +1,226 @@
 #!/usr/bin/env python3
 """Generate the Doppio poster (1080x1350 PNG) for the make.fun bounty.
 
-Original design, drawn fresh in this session with Pillow. All copy uses only
-the facts from the bounty brief. The Doppio logo is rendered exactly as the
-brief's SVG specifies (same geometry and colours), with the dark-background
-variant (text #F3EEE9 instead of #3B2C56) and Outfit 700.
+The poster: Doppio, the AI note taker for meetings, classes and calls.
+Dark purple background, the Doppio logo (two overlapping discs + wordmark
+with a coral second "p"), the hook "You talk. Doppio takes the notes.",
+a waveform strip, a cream meeting-notes card showing the product in action
+(speaker labels, a Bangla + English line mid-sentence, summary + action
+items), three feature pills, and the free-tier footer.
+
+Usage:
+    python3 generate_poster.py [--out poster.png]
+
+The output defaults to poster.png next to this script. Pillow is the only
+dependency; fonts are picked from the system with fallbacks (Liberation
+Sans Bold for the display type — the Outfit file on this machine is the
+Thin weight — and Noto Sans Bengali for the Bangla line).
 """
+
+from __future__ import annotations
+
+import argparse
 import os
+import sys
+
 from PIL import Image, ImageDraw, ImageFont
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUTFIT = os.path.expanduser("~/workspace/makefun/fonts/Outfit.ttf")
-BENGALI = "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf"
+W, H = 1080, 1350
 
-W, H = 1080, 1350          # final size
-S = 2                      # supersample factor
-w, h = W * S, H * S
+# Palette, sampled from the poster's own colours.
+BG = (47, 23, 73)        # deep purple background
+CREAM = (247, 241, 229)   # cream type and the logo disc
+CORAL = (242, 107, 79)    # coral accent (second "p", "the notes.", pills)
+PEACH = (245, 169, 136)   # light coral, waveform bars and the subhead
+CARD = (247, 241, 227)    # cream meeting-notes card
+INK = (46, 24, 73)        # dark purple text on the card
+CARD_LINE = (214, 202, 184)  # divider inside the card
 
-PURPLE = (0x3B, 0x2C, 0x56)
-PURPLE_LT = (0x4E, 0x3C, 0x6E)
-CREAM = (0xF3, 0xEE, 0xE9)
-CORAL = (0xF0, 0x66, 0x4A)
-PEACH = (0xF4, 0xA4, 0x7E)
-INK = (0x2E, 0x21, 0x44)
-
-
-def outfit(size, weight=700):
-    f = ImageFont.truetype(OUTFIT, size)
-    f.set_variation_by_axes([weight])
-    return f
+OUTFIT = "/home/hatch/workspace/makefun/fonts/Outfit.ttf"
+DEJAVU_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+LIBERATION_BOLD = "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+BENGALI_BOLD = "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf"
+BENGALI_REGULAR = "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf"
 
 
-def text_size(draw, text, font):
-    box = draw.textbbox((0, 0), text, font=font)
-    return box[2] - box[0], box[3] - box[1]
+def load_font(paths: list[str], size: int) -> ImageFont.FreeTypeFont:
+    """First usable font from the list, else Pillow's built-in bitmap font."""
+    for path in paths:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default(size)
 
 
-def draw_centered(draw, cx, y, text, font, fill):
-    tw, th = text_size(draw, text, font)
-    draw.text((cx - tw / 2, y), text, font=font, fill=fill)
-    return th
+def display(size: int) -> ImageFont.FreeTypeFont:
+    # Liberation Sans Bold first: the Outfit file here is the Thin weight,
+    # and the poster needs a bold grotesque.
+    return load_font([LIBERATION_BOLD, DEJAVU_BOLD, OUTFIT], size)
 
 
-def draw_logo(draw, cx, y, width):
-    """Render the official Doppio logo per the brief's SVG (viewBox 330x100).
-
-    Two overlapping circles (purple disc, coral disc with a peach disc clipped
-    to the purple one) plus 'Doppio' in Outfit 700, second 'p' in coral.
-    Dark-background variant: wordmark in cream.
-    """
-    k = width / 330.0
-    # The logo block is 330 wide; anchor its left edge at cx - width/2.
-    x0 = cx - width / 2
-    # Dark background variant (brief): every #3B2C56 becomes #F3EEE9, so the
-    # big disc is cream here, not purple-on-purple.
-    # Purple disc: centre (42,46) r26
-    draw.ellipse([x0 + (42 - 26) * k, y + (46 - 26) * k,
-                  x0 + (42 + 26) * k, y + (46 + 26) * k], fill=CREAM)
-    # Coral disc: centre (62,58) r22
-    draw.ellipse([x0 + (62 - 22) * k, y + (58 - 22) * k,
-                  x0 + (62 + 22) * k, y + (58 + 22) * k], fill=CORAL)
-    # Peach disc clipped to the purple disc: draw on a mask-limited layer.
-    layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ld = ImageDraw.Draw(layer)
-    ld.ellipse([x0 + (62 - 22) * k, y + (58 - 22) * k,
-                x0 + (62 + 22) * k, y + (58 + 22) * k], fill=PEACH + (255,))
-    mask = Image.new("L", (w, h), 0)
-    md = ImageDraw.Draw(mask)
-    md.ellipse([x0 + (42 - 26) * k, y + (46 - 26) * k,
-                x0 + (42 + 26) * k, y + (46 + 26) * k], fill=255)
-    base = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    base.paste(layer, (0, 0), mask)
-    img.paste(Image.alpha_composite(img.convert("RGBA"), base).convert("RGB"), (0, 0))
-    # Wordmark: 'Dop' cream + 'p' coral + 'io' cream, Outfit 700, 50px at (100,68).
-    font = outfit(int(50 * k), 700)
-    tx, ty = x0 + 100 * k, y + 68 * k
-    # textbbox y origin is the top; anchor by baseline approx: use anchor='ls'.
-    for part, fill in (("Dop", CREAM), ("p", CORAL), ("io", CREAM)):
-        draw.text((tx, ty), part, font=font, fill=fill, anchor="ls")
-        tw, _ = text_size(draw, part, font)
-        tx += tw
+def bengali(size: int) -> ImageFont.FreeTypeFont:
+    return load_font([BENGALI_BOLD, BENGALI_REGULAR, DEJAVU_BOLD], size)
 
 
-img = Image.new("RGB", (w, h), PURPLE)
-draw = ImageDraw.Draw(img)
+def text_width(draw: ImageDraw.ImageDraw, text: str,
+               font: ImageFont.FreeTypeFont) -> int:
+    return int(draw.textlength(text, font=font))
 
-# --- subtle background dots, like a starfield of notes -----------------------
-import random
-random.seed(20261127)
-for _ in range(90):
-    x = random.randint(0, w)
-    y = random.randint(0, h)
-    r = random.randint(2, 5) * S // 2
-    draw.ellipse([x - r, y - r, x + r, y + r], fill=(0x4E, 0x3C, 0x6E))
 
-# --- logo -------------------------------------------------------------------
-draw_logo(draw, w // 2, 64 * S, 540 * S)
+def centred(draw: ImageDraw.ImageDraw, cx: int, y: int, text: str,
+            font: ImageFont.FreeTypeFont, fill: tuple[int, int, int]) -> None:
+    draw.text((cx, y), text, font=font, fill=fill, anchor="ma")
 
-# --- headline ---------------------------------------------------------------
-y = 252 * S
-f_head = outfit(100 * S, 700)
-draw_centered(draw, w // 2, y, "You talk.", f_head, CREAM)
-y += 112 * S
-draw_centered(draw, w // 2, y, "Doppio takes", f_head, CREAM)
-y += 112 * S
-draw_centered(draw, w // 2, y, "the notes.", f_head, CORAL)
-y += 130 * S
 
-f_sub = outfit(44 * S, 600)
-draw_centered(draw, w // 2, y, "AI note taker for meetings, classes & calls.",
-               f_sub, PEACH)
-y += 78 * S
+def draw_segments(draw: ImageDraw.ImageDraw, x: int, y: int,
+                  segments: list[tuple[str, ImageFont.FreeTypeFont]]) -> None:
+    """Draw (text, font) pieces left to right; used for the line that mixes
+    Latin and Bangla, since no single font here covers both scripts."""
+    for text, font in segments:
+        draw.text((x, y), text, font=font, fill=INK, anchor="la")
+        x += int(draw.textlength(text, font=font))
 
-# --- waveform strip ---------------------------------------------------------
-bars = [10, 22, 34, 48, 30, 55, 70, 44, 62, 80, 58, 36, 66, 88, 52, 74,
-        40, 60, 28, 46, 68, 38, 54, 24, 42, 16]
-bw, gap = 14 * S, 12 * S
-total = len(bars) * bw + (len(bars) - 1) * gap
-x = (w - total) // 2
-cy = y + 34 * S
-for bh in bars:
-    bh *= S
-    col = CORAL if bh > 55 * S else PEACH
-    draw.rounded_rectangle([x, cy - bh // 2, x + bw, cy + bh // 2],
-                           radius=bw // 2, fill=col)
-    x += bw + gap
-y = cy + 62 * S
 
-# --- meeting-notes card -----------------------------------------------------
-card_x0, card_x1 = 72 * S, (1080 - 72) * S
-card_y0, card_y1 = y, y + 330 * S
-draw.rounded_rectangle([card_x0, card_y0, card_x1, card_y1],
-                       radius=28 * S, fill=CREAM)
-cx_pad = 44 * S
-ty = card_y0 + 28 * S
-f_card_head = outfit(32 * S, 700)
-draw.text((card_x0 + cx_pad, ty), "MEETING NOTES  ·  PRODUCT SYNC",
-          font=f_card_head, fill=PURPLE)
-ty += 56 * S
-f_card = outfit(38 * S, 600)
-draw.text((card_x0 + cx_pad, ty), "Aisha:  Let's ship the onboarding flow Friday.",
-          font=f_card, fill=INK)
-ty += 56 * S
-# Mixed Bangla + English line: Bengali font for the Bangla words only,
-# Outfit for the Latin word (the Bengali font has no Latin glyphs).
-f_bn = ImageFont.truetype(BENGALI, 38 * S)
-tx = card_x0 + cx_pad
-for part, font in (("Rafi:  ", f_card), ("আমি ", f_bn), ("agree", f_card),
-                   (" করি", f_bn), ("  — let's do it.", f_card)):
-    draw.text((tx, ty), part, font=font, fill=INK)
-    tw, _ = text_size(draw, part, font)
-    tx += tw
-ty += 56 * S
-draw.line([card_x0 + cx_pad, ty, card_x1 - cx_pad, ty],
-          fill=(0xD8, 0xD0, 0xC8), width=2 * S)
-ty += 22 * S
-f_card_b = outfit(36 * S, 700)
-draw.text((card_x0 + cx_pad, ty),
-          "✓  Summary + action items, right after the meeting",
-          font=f_card_b, fill=PURPLE)
-ty += 52 * S
-draw.text((card_x0 + cx_pad, ty),
-          "✓  Speaker labels  ·  Ask Doppio, with timestamps",
-          font=f_card_b, fill=PURPLE)
-y = card_y1 + 26 * S
+def draw_logo(draw: ImageDraw.ImageDraw) -> None:
+    """Two overlapping discs + the wordmark, centred as one group."""
+    font = display(112)
+    # Measure the wordmark first so the whole group can be centred.
+    dop = text_width(draw, "Dop", font)
+    p = text_width(draw, "p", font)
+    io = text_width(draw, "io", font)
+    gap = 46
+    disc_d = 104
+    group_w = disc_d + gap + dop + p + io
+    x0 = (W - group_w) // 2
+    cy = 128  # vertical centre of the logo row
+    # Cream disc, then the coral disc overlapping it down and right.
+    draw.ellipse([x0, cy - disc_d // 2, x0 + disc_d, cy + disc_d // 2],
+                 fill=CREAM)
+    draw.ellipse([x0 + 40, cy - disc_d // 2 + 34,
+                  x0 + 40 + disc_d, cy + disc_d // 2 + 34], fill=CORAL)
+    # Wordmark: "Dop" cream, second "p" coral, "io" cream.
+    tx = x0 + disc_d + gap
+    draw.text((tx, cy), "Dop", font=font, fill=CREAM, anchor="lm")
+    draw.text((tx + dop, cy), "p", font=font, fill=CORAL, anchor="lm")
+    draw.text((tx + dop + p, cy), "io", font=font, fill=CREAM, anchor="lm")
 
-# --- feature pills ----------------------------------------------------------
-pills = ["60+ languages", "No bot joins", "Audio never kept"]
-f_pill = outfit(36 * S, 700)
-pill_ws = []
-for p in pills:
-    pw, _ = text_size(draw, p, f_pill)
-    pill_ws.append(pw + 52 * S)
-gap = 18 * S
-total = sum(pill_ws) + gap * (len(pills) - 1)
-x = (w - total) // 2
-for p, pw in zip(pills, pill_ws):
-    draw.rounded_rectangle([x, y, x + pw, y + 66 * S], radius=33 * S,
-                           outline=PEACH, width=3 * S)
-    tw, th = text_size(draw, p, f_pill)
-    draw.text((x + (pw - tw) / 2, y + (66 * S - th) / 2), p,
-              font=f_pill, fill=CREAM)
-    x += pw + gap
-y += 66 * S + 30 * S
 
-# --- footer -----------------------------------------------------------------
-f_free = outfit(40 * S, 700)
-draw_centered(draw, w // 2, y, "Try free — 2 hours a month, no card",
-              f_free, CREAM)
-y += 58 * S
-f_url = outfit(42 * S, 700)
-draw_centered(draw, w // 2, y, "heydoppio.com/?ref=makefun  ·  @heydoppio",
-              f_url, CORAL)
+def draw_headline(draw: ImageDraw.ImageDraw) -> None:
+    font = display(118)
+    centred(draw, W // 2, 268, "You talk.", font, CREAM)
+    centred(draw, W // 2, 392, "Doppio takes", font, CREAM)
+    centred(draw, W // 2, 516, "the notes.", font, CORAL)
 
-img = img.resize((W, H), Image.LANCZOS)
-img.save(os.path.join(HERE, "poster.png"))
-print("saved poster.png", img.size)
+
+def draw_waveform(draw: ImageDraw.ImageDraw) -> None:
+    """One row of rounded vertical bars, coral and peach alternating."""
+    heights = [18, 28, 40, 34, 48, 30, 58, 38, 52, 66, 44, 60,
+               36, 70, 50, 62, 40, 56, 34, 64, 46, 54, 38, 60, 30, 20]
+    bar_w, step = 14, 25
+    total = (len(heights) - 1) * step + bar_w
+    x = (W - total) // 2
+    cy = 775
+    # Small dots capping both ends of the row.
+    draw.ellipse([x - 34, cy - 7, x - 20, cy + 7], fill=PEACH)
+    draw.ellipse([x + total + 20, cy - 7, x + total + 34, cy + 7],
+                 fill=PEACH)
+    for i, h in enumerate(heights):
+        colour = CORAL if i % 2 == 0 else PEACH
+        bx = x + i * step
+        draw.rounded_rectangle([bx, cy - h // 2, bx + bar_w, cy + h // 2],
+                               radius=bar_w // 2, fill=colour)
+
+
+def draw_check(draw: ImageDraw.ImageDraw, x: int, y: int, size: int,
+               colour: tuple[int, int, int]) -> None:
+    """A tick drawn as two strokes, so it needs no special glyph."""
+    draw.line([(x, y + size // 2), (x + size // 3, y + size)],
+              fill=colour, width=5)
+    draw.line([(x + size // 3, y + size), (x + size, y)],
+              fill=colour, width=5)
+
+
+def draw_card(draw: ImageDraw.ImageDraw) -> None:
+    x0, y0, x1, y1 = 70, 840, 1010, 1145
+    draw.rounded_rectangle([x0, y0, x1, y1], radius=36, fill=CARD)
+    pad = 48
+    tx = x0 + pad
+    # Card header.
+    draw.text((tx, y0 + 32), "MEETING NOTES \u00b7 PRODUCT SYNC",
+              font=display(34), fill=INK, anchor="la")
+    # The transcript: speaker labels, one line mixing Bangla and English.
+    # The Bangla words go in Noto Sans Bengali, the rest in the display
+    # font, because neither font covers both scripts.
+    draw.text((tx, y0 + 84), "Aisha:  Let's ship the onboarding flow Friday.",
+              font=display(36), fill=INK, anchor="la")
+    draw_segments(draw, tx, y0 + 134, [
+        ("Rafi:  ", display(36)),
+        ("\u0986\u09ae\u09bf", bengali(36)),
+        (" agree ", display(36)),
+        ("\u0995\u09b0\u09bf", bengali(36)),
+        (" \u2014 let's do it.", display(36)),
+    ])
+    # Divider, then what the meeting produced.
+    draw.line([(tx, y0 + 192), (x1 - pad, y0 + 192)], fill=CARD_LINE,
+              width=2)
+    draw_check(draw, tx, y0 + 212, 26, INK)
+    draw.text((tx + 40, y0 + 206),
+              "Summary + action items, right after the meeting",
+              font=display(36), fill=INK, anchor="la")
+    draw_check(draw, tx, y0 + 252, 26, INK)
+    draw.text((tx + 40, y0 + 246),
+              "Speaker labels \u00b7 Ask Doppio, with timestamps",
+              font=display(36), fill=INK, anchor="la")
+
+
+def draw_pills(draw: ImageDraw.ImageDraw) -> None:
+    labels = ["60+ languages", "No bot joins", "Audio never kept"]
+    font = display(38)
+    widths = [text_width(draw, label, font) + 48 for label in labels]
+    gap = 24
+    x = (W - (sum(widths) + gap * (len(labels) - 1))) // 2
+    y0, y1 = 1170, 1228
+    for label, w in zip(labels, widths):
+        draw.rounded_rectangle([x, y0, x + w, y1], radius=(y1 - y0) // 2,
+                               outline=CORAL, width=3)
+        draw.text((x + w // 2, (y0 + y1) // 2), label, font=font,
+                  fill=CREAM, anchor="mm")
+        x += w + gap
+
+
+def draw_footer(draw: ImageDraw.ImageDraw) -> None:
+    centred(draw, W // 2, 1250, "Try free \u2014 2 hours a month, no card",
+            display(44), CREAM)
+    centred(draw, W // 2, 1302, "heydoppio.com/?ref=makefun \u00b7 @heydoppio",
+            display(40), CORAL)
+
+
+def build_poster() -> Image.Image:
+    img = Image.new("RGB", (W, H), BG)
+    draw = ImageDraw.Draw(img)
+    draw_logo(draw)
+    draw_headline(draw)
+    centred(draw, W // 2, 668, "AI note taker for meetings, classes & calls.",
+            display(42), PEACH)
+    draw_waveform(draw)
+    draw_card(draw)
+    draw_pills(draw)
+    draw_footer(draw)
+    return img
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--out", default=None,
+        help="where to write the PNG (default: poster.png next to this script)")
+    args = parser.parse_args()
+    out = args.out or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "poster.png")
+    img = build_poster()
+    img.save(out, "PNG")
+    print(f"wrote {out} ({img.width}x{img.height})")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

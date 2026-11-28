@@ -42,11 +42,22 @@ try {
   fail(`cannot read POST.json from ${source}: ${(err as Error).message}`);
 }
 
-let url: unknown;
+let parsed: { url?: unknown };
 try {
-  url = (JSON.parse(raw) as { url?: unknown }).url;
+  parsed = JSON.parse(raw) as { url?: unknown };
 } catch (err) {
   fail(`POST.json is not valid JSON: ${(err as Error).message}`);
+}
+const url = parsed.url;
+
+// The gate reads only `url`, so any other key is ignored — but it usually
+// means the file was edited for another purpose, so say so instead of
+// silently accepting it.
+const extraKeys = Object.keys(parsed).filter((k) => k !== 'url');
+if (extraKeys.length > 0) {
+  console.error(
+    `main.ts: warning: POST.json has extra keys (${extraKeys.join(', ')}); only "url" is handed in`,
+  );
 }
 
 if (typeof url !== 'string' || !POST_URL_RE.test(url)) {
