@@ -13,16 +13,60 @@
 // Run it the way the grader does:
 //   mkdir -p out && MAKEFUN_BOT_DIR=. MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? '/bot';
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
-try {
-  copyFileSync(join(BOT_DIR, 'POST.json'), join(OUTPUT_DIR, 'POST.json'));
-} catch (err) {
-  console.error(`POST.json could not be copied from ${BOT_DIR}: ${(err as Error).message}`);
-  process.exit(1);
+// The gate only accepts an X post address of this shape (RULES.txt):
+// https://x.com/<handle>/status/<digits> — or the same on twitter.com,
+// with www./mobile. in front, or /i/web/status/<digits>. Anything else is
+// refused here, with a clear error, instead of handing the house a file
+// it would reject.
+const POST_URL_RE =
+  /^https:\/\/(www\.|mobile\.)?(x\.com|twitter\.com)\/([^/]+\/status\/\d+|i\/web\/status\/\d+)$/;
+
+function fail(message: string, code = 1): never {
+  console.error(`main.ts: ${message}`);
+  process.exit(code);
 }
+
+const source = join(BOT_DIR, 'POST.json');
+const target = join(OUTPUT_DIR, 'POST.json');
+
+let raw: string;
+try {
+  raw = readFileSync(source, 'utf8');
+} catch (err) {
+  fail(`cannot read POST.json from ${source}: ${(err as Error).message}`);
+}
+
+let url: unknown;
+try {
+  url = (JSON.parse(raw) as { url?: unknown }).url;
+} catch (err) {
+  fail(`POST.json is not valid JSON: ${(err as Error).message}`);
+}
+
+if (typeof url !== 'string' || !POST_URL_RE.test(url)) {
+  fail(
+    `POST.json url is not a valid X post address (expected https://x.com/<handle>/status/<digits>): ${JSON.stringify(url)}`,
+    2,
+  );
+}
+
+try {
+  mkdirSync(OUTPUT_DIR, { recursive: true });
+  copyFileSync(source, target);
+} catch (err) {
+  fail(`could not copy POST.json to ${target}: ${(err as Error).message}`);
+}
+
+// Read back what was written: the gate reads this file, so it must be
+// byte-for-byte the POST.json we validated.
+if (readFileSync(target, 'utf8') !== raw) {
+  fail(`copied POST.json at ${target} does not match ${source}`);
+}
+
+console.log(`main.ts: handed in ${url}`);

@@ -12,7 +12,7 @@ Doppio poster for make.fun's "Make a Doppio poster, post it on X, win $2" bounty
 
 ## The X post
 
-The poster is posted on X from @RAZOR62266 with the caption in `CAPTION.txt` (the sponsor's required text plus this account's make.fun play code). `POST.json` holds the post's address once it is posted — it currently holds a `TODO` placeholder, so this entry is **not submitted yet**.
+The poster is posted on X from @RAZOR62266 with the caption in `CAPTION.txt` (this account's make.fun play code is its last line). The live post is https://x.com/RAZOR62266/status/2126700505888161902 and `POST.json` holds that address — verify it with `cat out/POST.json` after running the command below.
 
 ## Run it
 
